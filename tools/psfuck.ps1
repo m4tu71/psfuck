@@ -10,7 +10,7 @@
     探索は「値ごとの最短式」を求める関係の反復で実現する:
       - 0        : +''                (空文字列の数値変換)
       - 文字コード: '<c>'[''] に符号 + を前置(例 40 = +'('[''])
-      - 範囲index : '.'..']' / '['..'.' の範囲から文字を取り出す
+      - 範囲index : '('..']'(昇順) や ']'..'('(降順) など 6 種の範囲から文字を取り出す
       - 十進数字列 : 数字文字を連結して + で数値化
       - 和        : A + (B)、または右が文字コードなら A + Char(B)(int + char = int のため括弧不要)
 
@@ -114,6 +114,19 @@ function New-PsFuckTable {
         }
     }
 
+    # 範囲インデックスに使える範囲。端は 7 文字種から ' を除いた 40,41,43,46,91,93 のみ
+    # (' はエスケープが必要で高コストなため端にしない)。
+    # 昇順は下端 lo から上端 93 へ(index = code-lo)、降順は上端 hi から下端 40 へ(index = hi-code)。
+    # 範囲リテラルはいずれも 8 文字(+括弧 2 文字)なので、コストは一律 12 + index の式コスト。
+    $ranges = @(
+        @{ lit = "'('..']'"; lo = 40; hi = 93; desc = $false }
+        @{ lit = "')'..']'"; lo = 41; hi = 93; desc = $false }
+        @{ lit = "'+'..']'"; lo = 43; hi = 93; desc = $false }
+        @{ lit = "'.'..']'"; lo = 46; hi = 93; desc = $false }
+        @{ lit = "']'..'('"; lo = 40; hi = 93; desc = $true }
+        @{ lit = "'['..'('"; lo = 40; hi = 91; desc = $true }
+    )
+
     # --- 固定点反復 ---
     $pass = 0
     $changed = $true
@@ -122,27 +135,17 @@ function New-PsFuckTable {
         $pass++
 
         # (A) 範囲インデックスによる文字式
-        #     昇順 '.'..']' : コード 46..93, index = code-46
-        #     降順 '['..'.' : コード 91..46, index = 91-code
-        for ($v = 46; $v -le 93; $v++) {
-            $idx = $v - 46
-            if ($idx -le $Lim -and $cost[$idx] -lt $script:INF) {
-                $c = 12 + $cost[$idx]
-                if ($c -lt $ccost[$v]) {
-                    $ccost[$v] = $c
-                    $cexpr[$v] = "('.'..']')[" + $expr[$idx] + "]"
-                    $changed = $true
-                }
-            }
-        }
-        for ($v = 46; $v -le 91; $v++) {
-            $idx = 91 - $v
-            if ($idx -le $Lim -and $cost[$idx] -lt $script:INF) {
-                $c = 12 + $cost[$idx]
-                if ($c -lt $ccost[$v]) {
-                    $ccost[$v] = $c
-                    $cexpr[$v] = "('['..'.')[" + $expr[$idx] + "]"
-                    $changed = $true
+        #     複数の範囲を試し、コードごとの最短式を選ぶ。
+        foreach ($rg in $ranges) {
+            for ($v = $rg.lo; $v -le $rg.hi; $v++) {
+                if ($rg.desc) { $idx = $rg.hi - $v } else { $idx = $v - $rg.lo }
+                if ($idx -le $Lim -and $cost[$idx] -lt $script:INF) {
+                    $c = 12 + $cost[$idx]
+                    if ($c -lt $ccost[$v]) {
+                        $ccost[$v] = $c
+                        $cexpr[$v] = "(" + $rg.lit + ")[" + $expr[$idx] + "]"
+                        $changed = $true
+                    }
                 }
             }
         }
